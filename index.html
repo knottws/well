@@ -1,0 +1,714 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { createRoot } from 'react-dom/client';
+import { 
+  Users, 
+  DollarSign, 
+  FileText, 
+  Settings, 
+  Trash2, 
+  Plus, 
+  Search, 
+  LogOut, 
+  Shield, 
+  CreditCard,
+  AlertCircle,
+  CheckCircle,
+  XCircle,
+  Menu,
+  X,
+  Upload,
+  Download,
+  Home,
+  UserPlus,
+  PieChart,
+  HelpCircle
+} from 'lucide-react';
+
+// --- STYLES & TAILWIND CONFIG ---
+// This component assumes Tailwind CSS is available via CDN.
+
+const App = () => {
+  // --- STATE MANAGEMENT ---
+  const [currentUser, setCurrentUser] = useState(null); // { name, email, role: 'admin' | 'finance' | 'registrar' }
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [showHostingGuide, setShowHostingGuide] = useState(false);
+  
+  // Database State (Simulated with LocalStorage to mimic a real API Database)
+  const [members, setMembers] = useState([]);
+  const [financeRecords, setFinanceRecords] = useState([]);
+  const [settings, setSettings] = useState({ contributionPerPerson: 50, lateThresholdDays: 7 }); 
+  
+  // Form States
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginRole, setLoginRole] = useState('member');
+  const [showMemberModal, setShowMemberModal] = useState(false);
+  const [showFinanceModal, setShowFinanceModal] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  
+  // New Member Form
+  const [newMember, setNewMember] = useState({
+    mainName: '',
+    email: '',
+    phone: '',
+    familyMembers: [{ name: '', relation: 'Self' }],
+  });
+
+  // New Finance Record Form
+  const [newFinance, setNewFinance] = useState({
+    memberId: '',
+    month: '',
+    amountRequired: '',
+    amountPaid: '',
+    paymentDate: '',
+    bankStatement: null // Simulated file name
+  });
+
+  // --- INITIALIZATION ---
+  useEffect(() => {
+    const storedMembers = localStorage.getItem('welifGiea_members');
+    const storedFinance = localStorage.getItem('welifGiea_finance');
+    const storedSettings = localStorage.getItem('welifGiea_settings');
+    
+    if (storedMembers) setMembers(JSON.parse(storedMembers));
+    else {
+      // Seed dummy data for demonstration
+      const dummyMembers = [
+        { id: 1, mainName: 'John Doe', email: 'john@test.com', role: 'admin', phone: '123456', familyMembers: [{name: 'John Doe', relation: 'Self'}, {name: 'Jane Doe', relation: 'Spouse'}] },
+        { id: 2, mainName: 'Alice Smith', email: 'alice@test.com', role: 'member', phone: '789012', familyMembers: [{name: 'Alice Smith', relation: 'Self'}, {name: 'Bob Smith', relation: 'Son'}] }
+      ];
+      setMembers(dummyMembers);
+      localStorage.setItem('welifGiea_members', JSON.stringify(dummyMembers));
+    }
+
+    if (storedFinance) setFinanceRecords(JSON.parse(storedFinance));
+    if (storedSettings) setSettings(JSON.parse(storedSettings));
+  }, []);
+
+  // Save to LocalStorage on change
+  useEffect(() => { localStorage.setItem('welifGiea_members', JSON.stringify(members)); }, [members]);
+  useEffect(() => { localStorage.setItem('welifGiea_finance', JSON.stringify(financeRecords)); }, [financeRecords]);
+  useEffect(() => { localStorage.setItem('welifGiea_settings', JSON.stringify(settings)); }, [settings]);
+
+  // --- COMPUTED DATA & LOGIC ---
+  
+  // Calculate Status based on the formula: 
+  // IF({Payment Date} == BLANK(), "Not Paid", IF(DATETIME_DIFF(TODAY(), {Payment Date}, 'days') > 7, "Late", "Paid On Time"))
+  const processedFinance = useMemo(() => {
+    return financeRecords.map(record => {
+      let status = 'Not Paid';
+      let statusColor = 'bg-red-100 text-red-800';
+      
+      if (record.paymentDate) {
+        const paymentDate = new Date(record.paymentDate);
+        const today = new Date();
+        const diffTime = Math.abs(today - paymentDate);
+        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
+        
+        if (diffDays > settings.lateThresholdDays) {
+          status = 'Late';
+          statusColor = 'bg-orange-100 text-orange-800';
+        } else {
+          status = 'Paid On Time';
+          statusColor = 'bg-green-100 text-green-800';
+        }
+      }
+      
+      return { ...record, status, statusColor };
+    });
+  }, [financeRecords, settings.lateThresholdDays]);
+
+  const totalIncome = processedFinance.reduce((acc, curr) => acc + (curr.amountPaid ? Number(curr.amountPaid) : 0), 0);
+  const totalRequired = processedFinance.reduce((acc, curr) => acc + (curr.amountRequired ? Number(curr.amountRequired) : 0), 0);
+  const balance = totalIncome - totalRequired; // Negative means owed
+
+  const filteredMembers = useMemo(() => {
+    return members.filter(m => 
+      m.mainName.toLowerCase().includes(searchTerm.toLowerCase()) || 
+      m.familyMembers.some(f => f.name.toLowerCase().includes(searchTerm.toLowerCase()))
+    );
+  }, [members, searchTerm]);
+
+  // --- HANDLERS ---
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    // Simulate login by finding user or creating temp session
+    const user = members.find(m => m.email === loginEmail) || { name: 'Guest', email: loginEmail, role: loginRole };
+    setCurrentUser(user);
+    setActiveTab('dashboard');
+    setIsMobileMenuOpen(false);
+  };
+
+  const handleAddMember = (e) => {
+    e.preventDefault();
+    const memberData = {
+      id: Date.now(),
+      ...newMember,
+      role: 'member', // Default role
+      joinedDate: new Date().toISOString()
+    };
+    setMembers([...members, memberData]);
+    setShowMemberModal(false);
+    setNewMember({ mainName: '', email: '', phone: '', familyMembers: [{ name: '', relation: 'Self' }] });
+  };
+
+  const handleDeleteMember = (id) => {
+    if(window.confirm("Delete this member and all linked data?")) {
+      setMembers(members.filter(m => m.id !== id));
+      setFinanceRecords(financeRecords.filter(f => f.memberId !== id));
+    }
+  };
+
+  const handleAddFinance = (e) => {
+    e.preventDefault();
+    const finData = {
+      id: Date.now(),
+      ...newFinance,
+      amountRequired: Number(newFinance.amountRequired),
+      amountPaid: Number(newFinance.amountPaid),
+    };
+    setFinanceRecords([finData, ...financeRecords]);
+    setShowFinanceModal(false);
+    setNewFinance({ memberId: '', month: '', amountRequired: '', amountPaid: '', paymentDate: '', bankStatement: null });
+  };
+
+  const handleDeleteFinance = (id) => {
+    if(window.confirm("Delete this financial record?")) {
+      setFinanceRecords(financeRecords.filter(f => f.id !== id));
+    }
+  };
+
+  // --- VIEWS ---
+
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
+        <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full border border-gray-100">
+          <div className="text-center mb-8">
+            <div className="bg-blue-600 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 shadow-lg">
+              <Users className="text-white w-8 h-8" />
+            </div>
+            <h1 className="text-3xl font-bold text-gray-800">welifGiea</h1>
+            <p className="text-gray-500 mt-2">Social Membership System</p>
+          </div>
+          
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Email Address</label>
+              <input 
+                type="email" 
+                required
+                className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                placeholder="e.g. member@welifGiea.com"
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Select Role (Simulation)</label>
+              <select 
+                className="w-full p-3 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-none transition"
+                value={loginRole}
+                onChange={(e) => setLoginRole(e.target.value)}
+              >
+                <option value="member">Member</option>
+                <option value="finance">Finance Collector</option>
+                <option value="admin">Administrator</option>
+                <option value="registrar">Member Registrar</option>
+              </select>
+            </div>
+            <button type="submit" className="w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700 transition shadow-md hover:shadow-lg transform hover:-translate-y-0.5">
+              Sign In
+            </button>
+          </form>
+
+          <div className="mt-8 pt-6 border-t border-gray-100">
+            <button 
+              onClick={() => setShowHostingGuide(true)}
+              className="w-full text-sm text-gray-500 hover:text-blue-600 flex items-center justify-center gap-2 transition"
+            >
+              <HelpCircle size={16} /> How to Host This for Free
+            </button>
+          </div>
+        </div>
+
+        {/* Hosting Guide Modal */}
+        {showHostingGuide && (
+          <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-2xl w-full max-w-lg p-8 relative shadow-2xl">
+              <button onClick={() => setShowHostingGuide(false)} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 transition"><X /></button>
+              <h3 className="text-2xl font-bold mb-6 text-gray-800">Free Hosting Guide for Beginners</h3>
+              <div className="space-y-6 text-sm text-gray-700">
+                <div className="flex gap-4">
+                  <div className="bg-blue-100 text-blue-800 w-8 h-8 rounded-full flex items-center justify-center font-bold flex-shrink-0">1</div>
+                  <div>
+                    <p className="font-bold text-gray-900">Save the Code</p>
+                    <p>Copy the entire code of this application and save it as <code className="bg-gray-100 px-1 rounded">index.html</code> on your computer.</p>
+                  </div>
+                </div>
+                <div className="flex gap-4">
+                  <div className="bg-blue-100 text-blue-800 w-8 h-8 rounded-full flex items-center justify-center font-bold flex-shrink-0">2</div>
+                  <div>
+                    <p className="font-bold text-gray-900">Use Netlify Drop</p>
+                    <p>1. Go to <a href="https://app.netlify.com/drop" target="_blank" className="text-blue-600 underline font-medium">Netlify Drop</a>.<br/>2. Drag and drop the folder containing your <code className="bg-gray-100 px-1 rounded">index.html</code> file into the browser window.<br/>3. Netlify will instantly create a live URL (e.g., <code className="bg-gray-100 px-1 rounded">random-name.netlify.app</code>).</p>
+                  </div>
+                </div>
+                <div className="flex gap-4">
+                  <div className="bg-blue-100 text-blue-800 w-8 h-8 rounded-full flex items-center justify-center font-bold flex-shrink-0">3</div>
+                  <div>
+                    <p className="font-bold text-gray-900">Share</p>
+                    <p>Send the link to your social group members. They can access it from any device.</p>
+                  </div>
+                </div>
+                <div className="bg-yellow-50 p-4 rounded-xl border border-yellow-200 text-xs text-yellow-800">
+                  <strong>Note:</strong> This app uses LocalStorage. Data is saved on the specific device. For a real multi-user database accessible by everyone on different phones simultaneously, you would typically connect this to a backend like Airtable or Firebase, but this version works perfectly for single-device administration or demonstration.
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row font-sans">
+      {/* Sidebar */}
+      <aside className={`bg-slate-900 text-white w-full md:w-72 flex-shrink-0 fixed md:relative z-30 h-full transition-transform transform ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 shadow-xl`}>
+        <div className="p-6 border-b border-slate-800 flex justify-between items-center">
+          <div className="flex items-center gap-3">
+            <div className="bg-blue-600 p-2 rounded-lg">
+              <Users size={20} />
+            </div>
+            <h1 className="text-xl font-bold tracking-wide">welifGiea</h1>
+          </div>
+          <button onClick={() => setIsMobileMenuOpen(false)} className="md:hidden text-gray-400 hover:text-white"><X /></button>
+        </div>
+        
+        <div className="p-6 border-b border-slate-800">
+          <div className="flex items-center gap-3 mb-1">
+            <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-500 to-purple-500 flex items-center justify-center text-white font-bold">
+              {currentUser.name.charAt(0)}
+            </div>
+            <div>
+              <p className="font-medium text-white">{currentUser.name}</p>
+              <p className="text-xs text-slate-400 capitalize">{currentUser.role} Access</p>
+            </div>
+          </div>
+        </div>
+
+        <nav className="p-4 space-y-2">
+          <NavButton icon={<Home size={20}/>} label="Dashboard" active={activeTab === 'dashboard'} onClick={() => {setActiveTab('dashboard'); setIsMobileMenuOpen(false);}} />
+          {(currentUser.role === 'admin' || currentUser.role === 'registrar') && (
+            <NavButton icon={<UserPlus size={20}/>} label="Registration" active={activeTab === 'members'} onClick={() => {setActiveTab('members'); setIsMobileMenuOpen(false);}} />
+          )}
+          <NavButton icon={<PieChart size={20}/>} label="Financial Report" active={activeTab === 'finance'} onClick={() => {setActiveTab('finance'); setIsMobileMenuOpen(false);}} />
+          {(currentUser.role === 'admin' || currentUser.role === 'finance') && (
+             <NavButton icon={<CreditCard size={20}/>} label="Record Payment" active={activeTab === 'record'} onClick={() => {setActiveTab('record'); setIsMobileMenuOpen(false);}} />
+          )}
+          {currentUser.role === 'admin' && (
+            <NavButton icon={<Settings size={20}/>} label="Settings" active={activeTab === 'settings'} onClick={() => {setActiveTab('settings'); setIsMobileMenuOpen(false);}} />
+          )}
+          <NavButton icon={<HelpCircle size={20}/>} label="Hosting Guide" active={false} onClick={() => {setShowHostingGuide(true); setIsMobileMenuOpen(false);}} />
+        </nav>
+        <div className="p-4 mt-auto border-t border-slate-800 absolute bottom-0 w-full bg-slate-900">
+          <button onClick={() => setCurrentUser(null)} className="flex items-center gap-3 text-slate-400 hover:text-white hover:bg-slate-800 w-full p-3 rounded-lg transition">
+            <LogOut size={18} /> <span>Logout</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 overflow-y-auto p-4 md:p-8 w-full h-screen">
+        {/* Mobile Header */}
+        <div className="md:hidden flex justify-between items-center mb-6 bg-white p-4 rounded-lg shadow-sm">
+          <h1 className="text-xl font-bold text-gray-800">welifGiea</h1>
+          <button onClick={() => setIsMobileMenuOpen(true)} className="text-gray-600 p-2 hover:bg-gray-100 rounded-lg"><Menu /></button>
+        </div>
+        
+        {/* DASHBOARD */}
+        {activeTab === 'dashboard' && (
+          <div className="space-y-8 animate-fade-in">
+            <div className="flex justify-between items-end">
+              <div>
+                <h2 className="text-3xl font-bold text-gray-800">Overview</h2>
+                <p className="text-gray-500 mt-1">Welcome back, here's what's happening today.</p>
+              </div>
+              <button onClick={() => setActiveTab('record')} className="bg-blue-600 text-white px-4 py-2 rounded-lg shadow hover:bg-blue-700 transition flex items-center gap-2">
+                <Plus size={18} /> Quick Payment
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <StatCard title="Total Members" value={members.length} icon={<Users className="text-blue-500"/>} color="blue" />
+              <StatCard title="Total Collected" value={`$${totalIncome.toLocaleString()}`} icon={<DollarSign className="text-green-500"/>} color="green" />
+              <StatCard title="Outstanding Balance" value={`$${Math.abs(balance).toLocaleString()}`} icon={<AlertCircle className={balance < 0 ? "text-red-500" : "text-green-500"}/>} color={balance < 0 ? "red" : "green"} />
+            </div>
+            
+            <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+              <div className="p-6 border-b border-gray-100 flex justify-between items-center">
+                <h3 className="font-bold text-lg text-gray-800">Recent Financial Activity</h3>
+                <button onClick={() => setActiveTab('finance')} className="text-sm text-blue-600 hover:underline">View All</button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-gray-50 text-gray-500">
+                    <tr>
+                      <th className="p-4 font-medium">Member</th>
+                      <th className="p-4 font-medium">Month</th>
+                      <th className="p-4 font-medium">Status</th>
+                      <th className="p-4 font-medium text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {processedFinance.slice(0, 5).map(t => {
+                      const member = members.find(m => m.id == t.memberId);
+                      return (
+                        <tr key={t.id} className="hover:bg-gray-50 transition">
+                          <td className="p-4 font-medium text-gray-800">{member ? member.mainName : 'Unknown'}</td>
+                          <td className="p-4 text-gray-500">{t.month}</td>
+                          <td className="p-4">
+                            <span className={`px-3 py-1 rounded-full text-xs font-bold ${t.statusColor}`}>{t.status}</span>
+                          </td>
+                          <td className="p-4 text-right font-bold text-gray-800">${t.amountPaid}</td>
+                        </tr>
+                      );
+                    })}
+                    {processedFinance.length === 0 && <tr><td colSpan="4" className="p-8 text-center text-gray-400">No transactions yet</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MEMBERS */}
+        {activeTab === 'members' && (
+          <div className="space-y-6 animate-fade-in">
+            <div className="flex justify-between items-center">
+              <div>
+                <h2 className="text-3xl font-bold text-gray-800">Member Registration</h2>
+                <p className="text-gray-500">Manage members and their families</p>
+              </div>
+              <button onClick={() => setShowMemberModal(true)} className="bg-blue-600 text-white px-5 py-2.5 rounded-lg shadow hover:bg-blue-700 transition flex items-center gap-2 font-medium">
+                <Plus size={18} /> Add Family
+              </button>
+            </div>
+
+            <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+              <div className="p-4 border-b border-gray-100 bg-gray-50 flex gap-4">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-2.5 text-gray-400" size={18} />
+                  <input 
+                    type="text" 
+                    placeholder="Search member or family name..." 
+                    className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-gray-50 text-gray-500">
+                    <tr>
+                      <th className="p-4 font-medium">Main Member</th>
+                      <th className="p-4 font-medium">Family Members</th>
+                      <th className="p-4 font-medium">Total Count</th>
+                      <th className="p-4 font-medium">Contact</th>
+                      <th className="p-4 font-medium text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {filteredMembers.map(m => (
+                      <tr key={m.id} className="hover:bg-gray-50 transition">
+                        <td className="p-4">
+                          <div className="font-bold text-gray-800">{m.mainName}</div>
+                          <div className="text-xs text-gray-400">{m.email}</div>
+                        </td>
+                        <td className="p-4 text-gray-500">
+                          <div className="flex flex-wrap gap-1 max-w-md">
+                            {m.familyMembers.map((f, i) => (
+                              <span key={i} className="inline-flex items-center bg-gray-100 rounded-md px-2.5 py-1 text-xs font-medium text-gray-700 border border-gray-200">
+                                {f.name} 
+                                <span className="mx-1 text-gray-400">•</span>
+                                {f.relation}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="p-4">
+                          <span className="bg-blue-50 text-blue-700 px-2.5 py-1 rounded-md text-xs font-bold border border-blue-100">{m.familyMembers.length} Members</span>
+                        </td>
+                        <td className="p-4 text-gray-500">{m.phone}</td>
+                        <td className="p-4 text-right">
+                          {currentUser.role === 'admin' && (
+                            <button onClick={() => handleDeleteMember(m.id)} className="text-gray-400 hover:text-red-600 p-2 hover:bg-red-50 rounded-lg transition" title="Delete Member">
+                              <Trash2 size={18} />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* FINANCE REPORT */}
+        {activeTab === 'finance' && (
+          <div className="space-y-6 animate-fade-in">
+            <div className="flex justify-between items-center">
+              <div>
+                <h2 className="text-3xl font-bold text-gray-800">Financial Report</h2>
+                <p className="text-gray-500">Track contributions and expenses</p>
+              </div>
+              <button className="text-green-700 bg-green-50 border border-green-200 px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-green-100 transition font-medium">
+                <Download size={18} /> Export CSV
+              </button>
+            </div>
+
+            <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+              <div className="p-4 bg-gray-50 border-b border-gray-100 flex gap-4 items-center">
+                <span className="text-sm font-bold text-gray-600">Filter Status:</span>
+                <select className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                  <option>All Records</option>
+                  <option>Not Paid (Red)</option>
+                  <option>Late (Orange)</option>
+                  <option>Paid On Time (Green)</option>
+                </select>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-800 text-white">
+                    <tr>
+                      <th className="p-4 font-medium">Member</th>
+                      <th className="p-4 font-medium">Month</th>
+                      <th className="p-4 font-medium">Required</th>
+                      <th className="p-4 font-medium">Paid</th>
+                      <th className="p-4 font-medium">Date Paid</th>
+                      <th className="p-4 font-medium">Status Logic</th>
+                      <th className="p-4 font-medium text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {processedFinance.map(t => {
+                      const member = members.find(m => m.id == t.memberId);
+                      return (
+                        <tr key={t.id} className={`border-b transition ${t.status === 'Not Paid' ? 'bg-red-50 hover:bg-red-100' : 'hover:bg-gray-50'}`}>
+                          <td className="p-4 font-medium text-gray-800">{member ? member.mainName : 'Unknown'}</td>
+                          <td className="p-4 text-gray-600">{t.month}</td>
+                          <td className="p-4 text-gray-600">${t.amountRequired}</td>
+                          <td className="p-4 font-bold text-green-600">${t.amountPaid}</td>
+                          <td className="p-4 text-gray-500">{t.paymentDate || '-'}</td>
+                          <td className="p-4">
+                            <span className={`px-3 py-1 rounded-full text-xs font-bold shadow-sm ${t.statusColor}`}>
+                              {t.status}
+                            </span>
+                          </td>
+                          <td className="p-4 text-right">
+                            {currentUser.role === 'admin' && (
+                              <button onClick={() => handleDeleteFinance(t.id)} className="text-gray-400 hover:text-red-600 p-2 hover:bg-red-50 rounded-lg transition" title="Delete Record">
+                                <Trash2 size={16} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* RECORD PAYMENT */}
+        {activeTab === 'record' && (
+          <div className="max-w-3xl mx-auto space-y-6 animate-fade-in">
+            <div>
+              <h2 className="text-3xl font-bold text-gray-800">Record Contribution</h2>
+              <p className="text-gray-500">Enter payment details and attach bank statement</p>
+            </div>
+            <div className="bg-white rounded-xl shadow-lg border border-gray-100 p-8">
+              <form onSubmit={handleAddFinance} className="space-y-6">
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 mb-2">Select Member</label>
+                  <select 
+                    required
+                    className="mt-1 block w-full rounded-lg border-gray-300 shadow-sm border p-3 focus:ring-blue-500 focus:border-blue-500 bg-gray-50"
+                    value={newFinance.memberId}
+                    onChange={e => setNewFinance({...newFinance, memberId: e.target.value})}
+                  >
+                    <option value="">-- Select Member --</option>
+                    {members.map(m => (
+                      <option key={m.id} value={m.id}>{m.mainName} ({m.familyMembers.length} members)</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">Month/Year</label>
+                    <input required type="text" placeholder="e.g. October 2023" className="mt-1 block w-full rounded-lg border-gray-300 shadow-sm border p-3 focus:ring-blue-500 focus:border-blue-500 bg-gray-50"
+                      value={newFinance.month} onChange={e => setNewFinance({...newFinance, month: e.target.value})}/>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">Payment Date</label>
+                    <input type="date" className="mt-1 block w-full rounded-lg border-gray-300 shadow-sm border p-3 focus:ring-blue-500 focus:border-blue-500 bg-gray-50"
+                      value={newFinance.paymentDate} onChange={e => setNewFinance({...newFinance, paymentDate: e.target.value})}/>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">Amount Required ($)</label>
+                    <input required type="number" className="mt-1 block w-full rounded-lg border-gray-300 shadow-sm border p-3 focus:ring-blue-500 focus:border-blue-500 bg-gray-50"
+                      value={newFinance.amountRequired} onChange={e => setNewFinance({...newFinance, amountRequired: e.target.value})}/>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">Amount Paid ($)</label>
+                    <input required type="number" className="mt-1 block w-full rounded-lg border-gray-300 shadow-sm border p-3 focus:ring-blue-500 focus:border-blue-500 bg-gray-50"
+                      value={newFinance.amountPaid} onChange={e => setNewFinance({...newFinance, amountPaid: e.target.value})}/>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 mb-2">Bank Statement (Proof)</label>
+                  <div className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-xl hover:bg-gray-50 transition cursor-pointer">
+                    <div className="space-y-1 text-center">
+                      <Upload className="mx-auto h-12 w-12 text-gray-400" />
+                      <div className="flex text-sm text-gray-600 justify-center">
+                        <label className="relative cursor-pointer bg-white rounded-md font-medium text-blue-600 hover:text-blue-500">
+                          <span>Upload a file</span>
+                          <input type="file" className="sr-only" onChange={(e) => setNewFinance({...newFinance, bankStatement: e.target.files[0]?.name})} />
+                        </label>
+                      </div>
+                      <p className="text-xs text-gray-500">{newFinance.bankStatement || "PNG, JPG, PDF up to 10MB"}</p>
+                    </div>
+                  </div>
+                </div>
+                <div className="pt-4">
+                  <button type="submit" className="w-full bg-green-600 text-white py-4 rounded-xl font-bold hover:bg-green-700 transition shadow-lg hover:shadow-xl transform hover:-translate-y-0.5">Save Transaction</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* SETTINGS */}
+        {activeTab === 'settings' && (
+          <div className="max-w-2xl mx-auto space-y-6 animate-fade-in">
+            <div>
+              <h2 className="text-3xl font-bold text-gray-800">System Settings</h2>
+              <p className="text-gray-500">Configure contribution rules</p>
+            </div>
+            <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-8">
+              <div className="mb-8">
+                <label className="block text-sm font-bold text-gray-700 mb-2">Contribution Per Person ($)</label>
+                <div className="flex gap-2">
+                  <span className="inline-flex items-center px-4 text-sm text-gray-900 bg-gray-100 border border-r-0 border-gray-300 rounded-l-lg font-bold">$</span>
+                  <input type="number" value={settings.contributionPerPerson} onChange={(e) => setSettings({...settings, contributionPerPerson: Number(e.target.value)})} className="rounded-none rounded-r-lg bg-white border border-gray-300 text-gray-900 focus:ring-blue-500 focus:border-blue-500 block flex-1 min-w-0 w-full text-sm p-3 font-medium" />
+                </div>
+                <p className="text-xs text-gray-500 mt-2">This amount is automatically calculated for family sizes.</p>
+              </div>
+              <div className="mb-8">
+                <label className="block text-sm font-bold text-gray-700 mb-2">Late Payment Threshold (Days)</label>
+                <input type="number" value={settings.lateThresholdDays} onChange={(e) => setSettings({...settings, lateThresholdDays: Number(e.target.value)})} className="w-full border border-gray-300 rounded-lg p-3 focus:ring-blue-500 focus:border-blue-500" />
+                <p className="text-xs text-gray-500 mt-2">If paid after this many days, status becomes "Late" (Orange).</p>
+              </div>
+              <button className="bg-blue-600 text-white px-6 py-3 rounded-lg font-bold hover:bg-blue-700 transition shadow-md">Save Settings</button>
+            </div>
+          </div>
+        )}
+
+      </main>
+
+      {/* MODALS */}
+      {showMemberModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="p-6 border-b border-gray-100 flex justify-between items-center sticky top-0 bg-white z-10">
+              <h3 className="font-bold text-xl text-gray-800">Register New Family</h3>
+              <button onClick={() => setShowMemberModal(false)} className="text-gray-400 hover:text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-full p-2 transition"><XCircle size={20}/></button>
+            </div>
+            <form onSubmit={handleAddMember} className="p-6 space-y-5">
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Main Member Name</label>
+                <input required type="text" className="mt-1 block w-full rounded-lg border-gray-300 shadow-sm border p-3 focus:ring-blue-500 focus:border-blue-500 bg-gray-50" value={newMember.mainName} onChange={e => setNewMember({...newMember, mainName: e.target.value})} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Email (for Login)</label>
+                <input required type="email" className="mt-1 block w-full rounded-lg border-gray-300 shadow-sm border p-3 focus:ring-blue-500 focus:border-blue-500 bg-gray-50" value={newMember.email} onChange={e => setNewMember({...newMember, email: e.target.value})} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Phone Number</label>
+                <input type="tel" className="mt-1 block w-full rounded-lg border-gray-300 shadow-sm border p-3 focus:ring-blue-500 focus:border-blue-500 bg-gray-50" value={newMember.phone} onChange={e => setNewMember({...newMember, phone: e.target.value})} />
+              </div>
+              
+              <div className="border-t border-gray-100 pt-5">
+                <label className="block text-sm font-bold text-gray-700 mb-3">Family Members</label>
+                {newMember.familyMembers.map((fm, index) => (
+                  <div key={index} className="flex gap-2 mb-3">
+                    <input placeholder="Full Name" className="flex-1 border border-gray-300 rounded-lg p-2.5 text-sm focus:ring-blue-500 focus:border-blue-500 bg-gray-50" value={fm.name} onChange={e => { const updated = [...newMember.familyMembers]; updated[index].name = e.target.value; setNewMember({...newMember, familyMembers: updated}); }} />
+                    <select className="border border-gray-300 rounded-lg p-2.5 text-sm bg-white focus:ring-blue-500 focus:border-blue-500" value={fm.relation} onChange={e => { const updated = [...newMember.familyMembers]; updated[index].relation = e.target.value; setNewMember({...newMember, familyMembers: updated}); }}>
+                      <option value="Self">Self</option>
+                      <option value="Spouse">Spouse</option>
+                      <option value="Son">Son</option>
+                      <option value="Daughter">Daughter</option>
+                      <option value="Father">Father</option>
+                      <option value="Mother">Mother</option>
+                      <option value="Brother">Brother</option>
+                      <option value="Sister">Sister</option>
+                      <option value="Other">Other</option>
+                    </select>
+                    {index > 0 && <button type="button" onClick={() => { const updated = newMember.familyMembers.filter((_, i) => i !== index); setNewMember({...newMember, familyMembers: updated}); }} className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition"><Trash2 size={18}/></button>}
+                  </div>
+                ))}
+                <button type="button" onClick={() => setNewMember({...newMember, familyMembers: [...newMember.familyMembers, {name: '', relation: 'Other'}]})} className="text-sm text-blue-600 font-bold flex items-center gap-1 hover:bg-blue-50 px-3 py-2 rounded-lg transition mt-2">
+                  <Plus size={16}/> Add Family Member
+                </button>
+              </div>
+
+              <div className="pt-6 flex justify-end gap-3">
+                <button type="button" onClick={() => setShowMemberModal(false)} className="px-5 py-2.5 text-gray-600 hover:bg-gray-100 rounded-lg font-medium transition">Cancel</button>
+                <button type="submit" className="px-5 py-2.5 bg-blue-600 text-white rounded-lg font-bold hover:bg-blue-700 transition shadow-md">Save Member</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Helper Components
+const NavButton = ({ icon, label, active, onClick }) => (
+  <button onClick={onClick} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${active ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/50' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}>
+    {icon}
+    <span className="font-medium">{label}</span>
+  </button>
+);
+
+const StatCard = ({ title, value, icon, color }) => {
+  const colors = {
+    blue: "bg-blue-50 border-blue-100",
+    green: "bg-green-50 border-green-100",
+    red: "bg-red-50 border-red-100"
+  };
+  
+  return (
+    <div className={`bg-white p-6 rounded-xl shadow-sm border ${colors[color]} flex items-center justify-between transition hover:shadow-md`}>
+      <div>
+        <p className="text-gray-500 text-sm font-medium">{title}</p>
+        <p className="text-3xl font-bold text-gray-800 mt-2">{value}</p>
+      </div>
+      <div className={`p-4 rounded-full bg-white shadow-sm`}>
+        {icon}
+      </div>
+    </div>
+  );
+};
+
+const root = createRoot(document.getElementById('root'));
+root.render(<App />);
